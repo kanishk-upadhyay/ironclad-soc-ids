@@ -23,5 +23,7 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Streamlit local config
+# Streamlit local config & skills
 .streamlit/
+.agents/
+.claude/

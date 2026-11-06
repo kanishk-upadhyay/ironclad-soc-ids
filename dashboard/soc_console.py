@@ -7,6 +7,7 @@ Provides real-time alert triage, C2 beacon forensics, MITRE ATT&CK mapping, and 
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 import os
 import sys
@@ -22,6 +23,9 @@ import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+# Forward/backward compatible width dictionary for Streamlit
+STRETCH_KW = {"width": "stretch"} if "width" in inspect.signature(st.dataframe).parameters else {"use_container_width": True}
 
 from defense.firewall_soar import FirewallSoarEngine, IsolationPolicy
 from engine.feature_extractor import FEATURE_NAMES, FlowManager, FlowRecord
@@ -322,7 +326,7 @@ def main():
         detector.ae_threshold = sensitivity
 
         st.markdown("---")
-        run_btn = st.button("🚀 Ingest & Inspect Traffic", use_container_width=True, type="primary")
+        run_btn = st.button("🚀 Ingest & Inspect Traffic", type="primary", **STRETCH_KW)
 
     # Resolve target PCAP path
     repo_root = Path(__file__).resolve().parent.parent
@@ -477,7 +481,7 @@ def main():
                     color=alt.Color("is_anomaly:N", scale=alt.Scale(domain=[False, True], range=["#3fb950", "#f85149"]), title="Anomaly Flagged"),
                     tooltip=["flow", "threat_category", "iat_mean", "iat_std", "confidence"],
                 ).properties(height=320).interactive()
-                st.altair_chart(chart_iat, use_container_width=True)
+                st.altair_chart(chart_iat, **STRETCH_KW)
                 st.caption("Notice: Low jitter (y ≈ 0.0) with regular interval (x > 1.0s) isolates automated botnet C2 heartbeats.")
 
             with c_chart2:
@@ -488,7 +492,7 @@ def main():
                     color=alt.Color("is_anomaly:N", scale=alt.Scale(domain=[False, True], range=["#3fb950", "#f85149"]), title="Anomaly Flagged"),
                     tooltip=["flow", "threat_category", "entropy", "byte_ratio", "confidence"],
                 ).properties(height=320).interactive()
-                st.altair_chart(chart_exfil, use_container_width=True)
+                st.altair_chart(chart_exfil, **STRETCH_KW)
                 st.caption("Notice: High entropy (>7.0) combined with high byte ratio indicates encrypted/compressed exfiltration.")
 
             st.markdown("##### 📉 PyTorch Autoencoder Reconstruction Error vs Isolation Forest Outlier Score")
@@ -523,12 +527,12 @@ def main():
             with col_m1:
                 st.markdown("##### Tactic Threat Distribution")
                 df_tactics = pd.DataFrame(list(tactic_counts.items()), columns=["Tactic", "Alert Count"])
-                st.dataframe(df_tactics, hide_index=True, use_container_width=True)
+                st.dataframe(df_tactics, hide_index=True, **STRETCH_KW)
 
             with col_m2:
                 st.markdown("##### Identified MITRE ATT&CK Techniques")
                 df_techs = pd.DataFrame(technique_details).drop_duplicates(subset=["Technique ID"])
-                st.dataframe(df_techs, hide_index=True, use_container_width=True)
+                st.dataframe(df_techs, hide_index=True, **STRETCH_KW)
         else:
             st.info("No active threats detected. MITRE matrix is clear.")
 
@@ -552,7 +556,7 @@ def main():
                 data=stix_bundle_json,
                 file_name=f"ironclad_stix21_{int(time.time())}.json",
                 mime="application/json",
-                use_container_width=True,
+                **STRETCH_KW,
             )
 
         with c_exp2:
@@ -568,7 +572,7 @@ def main():
                 data=firewall_script,
                 file_name="quarantine_rules.sh",
                 mime="text/x-sh",
-                use_container_width=True,
+                **STRETCH_KW,
             )
 
         with c_exp3:
@@ -577,7 +581,7 @@ def main():
                 data=json.dumps(alerts, indent=2, default=str),
                 file_name="tactical_incident_report.json",
                 mime="application/json",
-                use_container_width=True,
+                **STRETCH_KW,
             )
 
         st.markdown("---")
@@ -608,11 +612,11 @@ def main():
         if not flows_df.empty:
             st.markdown("##### Completed Network Flows")
             cols_to_show = ["src_ip", "dst_ip", "src_port", "dst_port", "proto", "duration", "total_packets", "total_bytes", "is_anomaly", "threat_category", "confidence"]
-            st.dataframe(flows_df[cols_to_show], use_container_width=True)
+            st.dataframe(flows_df[cols_to_show], **STRETCH_KW)
 
         if not packets_df.empty:
             st.markdown("##### Raw Ingested Packets (First 100)")
-            st.dataframe(packets_df.head(100), use_container_width=True)
+            st.dataframe(packets_df.head(100), **STRETCH_KW)
 
 
 if __name__ == "__main__":
