@@ -44,14 +44,20 @@ jobs:
         run: |
           pytest tests/ -v --durations=10
 
-      - name: Verify Headless Threat Hunting CLI
+      - name: Verify Headless Threat Hunting CLI & SIEM Exporters
         env:
           PYTHONPATH: .
         run: |
           python cli.py --pcap samples/normal_traffic.pcap
-          python cli.py --pcap samples/c2_beacon_scan.pcap --export-stix threat_bundle.json --export-soar quarantine_rules.sh
+          python cli.py --pcap samples/c2_beacon_scan.pcap \
+            --export-stix threat_bundle.json \
+            --export-soar quarantine_rules.sh \
+            --export-sitrep military_sitrep.md \
+            --export-cef alerts.cef \
+            --export-syslog alerts.rfc5424.log
           test -f threat_bundle.json && test -f quarantine_rules.sh
-          echo "CLI automated inspection and rule export passed."
+          test -f military_sitrep.md && test -f alerts.cef && test -f alerts.rfc5424.log
+          echo "CLI automated inspection, SOAR, SITREP, CEF and RFC 5424 exports verified."
 
       - name: Verify STIX 2.1 Threat Intel Generation
         env:
