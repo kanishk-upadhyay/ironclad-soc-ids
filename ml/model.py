@@ -135,12 +135,13 @@ class HybridAnomalyDetector:
         iforest_anomaly_score = float(1.0 / (1.0 + np.exp(raw_if_score * 4.0)))
 
         # Normalized AE score bounded to [0.0, 1.0]
-        ae_norm = min(1.0, ae_err / (self.ae_threshold * 2.0))
+        ae_norm = min(1.0, ae_err / max(0.001, self.ae_threshold * 2.5))
 
         # Combined hybrid confidence
         confidence = float(0.55 * ae_norm + 0.45 * iforest_anomaly_score)
 
-        is_anomaly = (ae_err >= self.ae_threshold) or (iforest_anomaly_score >= self.iforest_threshold)
+        # Robust ensemble anomaly criterion: models must corroborate or show extreme deviation
+        is_anomaly = (confidence >= 0.62) or (ae_err >= self.ae_threshold * 4.0) or (iforest_anomaly_score >= 0.68)
 
         # Contextual Threat Classification based on flow features
         feat_raw = features[0]
@@ -159,12 +160,12 @@ class HybridAnomalyDetector:
         explanation = "Flow characteristics align with normal tactical baseline."
 
         if is_anomaly:
-            if syn_ratio >= 0.5 and total_pkts <= 15:
+            if syn_ratio >= 0.6 and total_pkts <= 15:
                 threat_category = "RECON_PORT_SWEEP"
                 mitre_tech = "T1046"
                 mitre_tactic = "Reconnaissance"
                 explanation = f"Stealth SYN reconnaissance detected: syn_ratio={syn_ratio:.2f}, packets={int(total_pkts)}."
-            elif (iat_std <= 0.35 and total_pkts >= 4 and iat_mean >= 0.8) or (iat_std <= 0.15 and total_pkts >= 3):
+            elif (iat_std <= 0.25 and total_pkts >= 4 and iat_mean >= 0.8):
                 threat_category = "C2_BEACONING_STEALTH"
                 mitre_tech = "T1071"
                 mitre_tactic = "Command and Control"

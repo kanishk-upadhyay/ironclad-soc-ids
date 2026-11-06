@@ -38,7 +38,7 @@ def generate_synthetic_benign_flows(n_samples: int = 5000, seed: int = 42) -> np
     features = np.zeros((n_samples, len(FEATURE_NAMES)), dtype=np.float32)
 
     for i in range(n_samples):
-        traffic_type = random.choice(["telemetry", "dns", "web_c4i", "voip", "file_sync"])
+        traffic_type = random.choice(["telemetry", "dns", "web_c4i", "voip", "file_sync", "ntp"])
 
         if traffic_type == "telemetry":
             # Short periodic sensor telemetry with natural network jitter
@@ -63,8 +63,9 @@ def generate_synthetic_benign_flows(n_samples: int = 5000, seed: int = 42) -> np
             total_pkts = 2
             total_bytes = np.random.uniform(120, 350)
             byte_ratio = np.random.uniform(0.4, 0.7)
-            packet_rate = total_pkts / duration
-            byte_rate = total_bytes / duration
+            eff_dur = max(0.05, duration)
+            packet_rate = total_pkts / eff_dur
+            byte_rate = total_bytes / eff_dur
             mean_pkt_size = total_bytes / total_pkts
             std_pkt_size = np.random.uniform(5.0, 20.0)
             iat_mean = duration
@@ -107,6 +108,24 @@ def generate_synthetic_benign_flows(n_samples: int = 5000, seed: int = 42) -> np
             iat_max = 0.035
             syn_ratio = 0.0
             entropy = np.random.uniform(4.5, 5.8)
+
+        elif traffic_type == "ntp":
+            # Fast NTP time synchronization
+            duration = np.random.uniform(0.005, 0.05)
+            total_pkts = 2
+            total_bytes = np.random.uniform(96, 180)
+            byte_ratio = np.random.uniform(0.9, 1.1)
+            eff_dur = max(0.05, duration)
+            packet_rate = total_pkts / eff_dur
+            byte_rate = total_bytes / eff_dur
+            mean_pkt_size = total_bytes / total_pkts
+            std_pkt_size = 0.0
+            iat_mean = duration
+            iat_std = 0.0
+            iat_min = duration
+            iat_max = duration
+            syn_ratio = 0.0
+            entropy = np.random.uniform(0.1, 1.5)
 
         else:  # file_sync
             # Tactical file replication / map update

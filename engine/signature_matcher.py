@@ -40,6 +40,9 @@ class SignatureRule:
         if target == "any":
             return True
         try:
+            if "," in target:
+                ports = [int(p.strip()) for p in target.split(",") if p.strip()]
+                return pkt_port in ports
             if ":" in target:
                 low, high = map(int, target.split(":"))
                 return low <= pkt_port <= high
@@ -92,7 +95,7 @@ DEFAULT_MILITARY_RULES: List[str] = [
     'alert ip any any -> any any (msg:"APT_C2 Military Tactical C2 Heartbeat Ping"; content:"TACTICAL_C2_PING"; nocase; sid:2000003; mitre:T1071; severity:HIGH;)',
 
     # Tactical Reconnaissance / Scanning
-    'alert tcp any any -> any any (msg:"RECON_SCAN Stealth SYN Port Probe"; flags:S; sid:2000004; mitre:T1046; severity:MEDIUM;)',
+    'alert tcp any any -> any 21,22,23,135,139,445,3389,4444,8080 (msg:"RECON_SCAN Stealth SYN Port Probe on Tactical Services"; flags:S; sid:2000004; mitre:T1046; severity:HIGH;)',
     'alert tcp any any -> any 445 (msg:"RECON_SCAN Tactical Network SMB / MS-RPC Enumeration"; flags:S; sid:2000005; mitre:T1021.002; severity:HIGH;)',
     'alert tcp any any -> any 4444 (msg:"SUSPICIOUS_PORT Tactical Reverse Shell Port 4444 Ingress"; sid:2000006; mitre:T1059; severity:HIGH;)',
 

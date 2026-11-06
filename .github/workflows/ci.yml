@@ -44,6 +44,15 @@ jobs:
         run: |
           pytest tests/ -v --durations=10
 
+      - name: Verify Headless Threat Hunting CLI
+        env:
+          PYTHONPATH: .
+        run: |
+          python cli.py --pcap samples/normal_traffic.pcap
+          python cli.py --pcap samples/c2_beacon_scan.pcap --export-stix threat_bundle.json --export-soar quarantine_rules.sh
+          test -f threat_bundle.json && test -f quarantine_rules.sh
+          echo "CLI automated inspection and rule export passed."
+
       - name: Verify STIX 2.1 Threat Intel Generation
         env:
           PYTHONPATH: .

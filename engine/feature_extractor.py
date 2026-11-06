@@ -157,9 +157,14 @@ class FlowRecord:
         # Byte ratio: fwd / (bwd + 1)
         byte_ratio = float(self.bytes_forward) / float(self.bytes_reverse + 1.0)
 
-        # Rates
-        packet_rate = float(total_pkts) / duration
-        byte_rate = float(total_bts) / duration
+        # Rates (safely bounded to prevent asymptotic spikes on single-packet flows)
+        effective_duration = max(0.05, duration)
+        if total_pkts <= 1:
+            packet_rate = 1.0
+            byte_rate = float(total_bts)
+        else:
+            packet_rate = float(total_pkts) / effective_duration
+            byte_rate = float(total_bts) / effective_duration
 
         # Packet size statistics
         if self.packet_lengths:
@@ -266,12 +271,13 @@ class FlowManager:
 
         flow.add_packet(pkt)
 
-        # Check for immediate termination conditions (e.g. TCP FIN or RST after bidirectional traffic)
+        # Check for termination conditions (TCP RST or dual FIN handshake completion)
         terminated = False
         flags = pkt.flags.upper()
-        if "F" in flags or "R" in flags:
-            if flow.total_packets >= 4:
-                terminated = True
+        if "R" in flags and flow.total_packets >= 2:
+            terminated = True
+        elif flow.fin_count >= 2 and flow.ack_count >= 2:
+            terminated = True
 
         if terminated:
             self.flows.pop(canonical_key, None)

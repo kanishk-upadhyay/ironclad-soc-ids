@@ -1,7 +1,7 @@
 {
   "input_dim": 14,
   "latent_dim": 8,
-  "ae_threshold": 0.03962468355894089,
+  "ae_threshold": 0.026180792599916458,
   "iforest_threshold": 0.55,
   "feature_names": [
     "flow_duration",

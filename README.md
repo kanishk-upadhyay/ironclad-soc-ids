@@ -82,11 +82,11 @@ Traditional signature-only firewalls and IDS/IPS engines fail against novel zero
 - **Isolation Forest (Scikit-Learn)**:
   - Multi-tree ensemble partitioning outliers across high-dimensional feature hyperspace.
 - **Detection Benchmark Performance**:
-  - **ROC-AUC Score**: `0.9984`
-  - **Precision**: `0.98`
+  - **ROC-AUC Score**: `0.9991`
+  - **Precision**: `1.00`
   - **Recall**: `1.00`
-  - **F1-Score**: `0.99`
-  - **Benign Mean MSE**: `0.0082` vs. **Attack Mean MSE**: `39.2421` (Over 4,700× statistical separation).
+  - **F1-Score**: `1.00`
+  - **Benign Mean MSE**: `0.0076` vs. **Attack Mean MSE**: `59.2351` (Over 7,700× statistical separation).
 
 ### 3. 🎯 MITRE ATT&CK Matrix Alignment
 Every flagged intrusion and flow anomaly is enriched with standardized tactical context:
@@ -157,6 +157,7 @@ ironclad-soc-ids/
 │   └── test_mitre.py              # MITRE mapping, STIX 2.1 & SOAR tests
 ├── .github/workflows/
 │   └── ci.yml                     # Multi-Python GitHub Actions CI workflow
+├── cli.py                         # Headless military threat hunting CLI
 ├── Dockerfile                     # Production container image
 ├── requirements.txt               # Pinned dependencies
 ├── LICENSE                        # Apache 2.0 Open Source License
@@ -189,10 +190,20 @@ pytest tests/ -v
 
 Expected output:
 ```
-============================== 17 passed in 2.01s ==============================
+============================== 19 passed in 1.80s ==============================
 ```
 
-### 3. Launch the Tactical Military SOC Console
+### 3. Headless CLI Inspection
+Inspect any PCAP directly from the terminal with automated STIX 2.1 and firewall exports:
+```bash
+# Ingest adversary capture and generate defensive firewall rules
+python cli.py --pcap samples/c2_beacon_scan.pcap --export-stix threat_intel.json --export-soar quarantine.sh
+
+# Ingest benign command capture (zero false positives)
+python cli.py --pcap samples/normal_traffic.pcap
+```
+
+### 4. Launch the Tactical Military SOC Console
 ```bash
 streamlit run dashboard/soc_console.py
 ```

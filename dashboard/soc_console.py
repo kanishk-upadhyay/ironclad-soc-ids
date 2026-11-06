@@ -620,6 +620,12 @@ def main():
         </div>
         """, unsafe_allow_html=True)
 
+        with st.expander("📖 Field Analyst Explainer: Understanding Hybrid Threat Correlation", expanded=False):
+            st.markdown("""
+            - **Deterministic Signatures (Suricata Engine)**: Evaluates L4-L7 payload patterns, known Cobalt Strike / Havoc beacon headers, and unauthorized reverse shell ports. High precision for known threat indicators.
+            - **Behavioral Anomaly Engine (PyTorch Deep Autoencoder + Isolation Forest)**: Continuously scores 14-dimensional flow telemetry. Flags zero-day activity, periodic beaconing cadence, and high-entropy data theft even when payloads are encrypted or obfuscated.
+            """)
+
         if not alerts:
             st.markdown("""
             <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid #10b981; border-radius: 8px; padding: 24px; text-align: center;">
@@ -691,6 +697,13 @@ def main():
         </div>
         """, unsafe_allow_html=True)
 
+        with st.expander("📖 Mathematical Deep Dive: Why Jitter & Shannon Entropy Expose APTs", expanded=False):
+            st.markdown("""
+            - **Inter-Arrival Jitter ($\\\\sigma_{\\\\text{IAT}}$)**: When humans browse, click links, or stream audio/video, network intervals fluctuate ($\\\\sigma_{\\\\text{IAT}} \\\\ge 0.4\\\\text{s}$). Automated botnet implants query on a timer (e.g. exactly 3.0s with $\\\\sigma_{\\\\text{IAT}} \\\\le 0.002\\\\text{s}$), producing an unmistakable flat line on the scatter plot.
+            - **Shannon Entropy ($H(X)$)**: Quantifies the randomness of packet bytes from 0.0 (uniform bytes) to 8.0 (pure entropy). Plaintext command telemetry ranges from 3.5 to 5.5. Encrypted or compressed exfiltration archives exceed 7.4.
+            - **Autoencoder Reconstruction Error**: Normal military flows reconstruct with low MSE (<0.03). Zero-day anomalies produce massive reconstruction errors (>35.0).
+            """)
+
         if not flows_df.empty:
             feat_rows = []
             for _, r in flows_df.iterrows():
@@ -758,6 +771,13 @@ def main():
         </div>
         """, unsafe_allow_html=True)
 
+        with st.expander("📖 Military Threat Taxonomy: Mapping TTPs to C4I Defensive Doctrines", expanded=False):
+            st.markdown("""
+            - **T1071 (Command and Control)**: Communication channels used to maintain persistent access to compromised tactical field nodes.
+            - **T1046 (Reconnaissance)**: Port scanning and service enumeration attempts to map internal tactical subnets.
+            - **T1048 (Exfiltration)**: Unauthorized egress of classified data over non-standard or alternative communication links.
+            """)
+
         if alerts:
             tactic_counts: Dict[str, int] = {}
             technique_details: List[Dict[str, Any]] = []
@@ -801,6 +821,13 @@ def main():
             Dynamic firewall isolation generation for perimeter containment and OASIS STIX 2.1 threat intelligence export.
         </div>
         """, unsafe_allow_html=True)
+
+        with st.expander("📖 SOAR Tactical Containment Playbook: Safe Isolation & Rollback", expanded=False):
+            st.markdown("""
+            - **Dynamic Quarantine**: Generates immediate drop rules at the edge router (`iptables`, `nftables`, or Cisco IOS ACL) to sever C2 channels without rebooting or disconnecting legitimate traffic.
+            - **Dry-Run Auditing**: Ensures safety in production command networks by verifying rule syntax before kernel-level injection.
+            - **Rollback Guarantee**: Every generated isolation policy includes a counterpart deletion rule (`iptables -D`) to reverse isolation immediately in case of an operational override.
+            """)
 
         c_exp1, c_exp2, c_exp3 = st.columns(3)
         stix_exporter = StixExporter()

@@ -238,6 +238,40 @@ def generate_c2_beacon_scan_pcap(output_path: str = "samples/c2_beacon_scan.pcap
         chunk_pkt.time = exfil_t
         packets.append(chunk_pkt)
 
+    t = exfil_t + 2.0
+
+    # =========================================================================
+    # THREAT 4: Covert DNS Tunneling Query (MITRE T1071.004)
+    # High-entropy encrypted subdomains querying external rogue nameserver
+    # =========================================================================
+    dns_compromised = "10.10.2.89"
+    rogue_dns_srv = "198.51.100.99"
+    for d_idx in range(4):
+        t += 0.5
+        subdomain = f"exfil.chunk{d_idx}.a7f92b4c8e1.c4i-intel.adversary.net"
+        dns_tunnel_pkt = (
+            IP(src=dns_compromised, dst=rogue_dns_srv)
+            / UDP(sport=53120 + d_idx, dport=53)
+            / Raw(load=f"QUERY {subdomain}".encode("utf-8"))
+        )
+        dns_tunnel_pkt.time = t
+        packets.append(dns_tunnel_pkt)
+
+    # =========================================================================
+    # THREAT 5: Covert ICMP Echo Data Tunnel (MITRE T1048.003)
+    # Deep packet encapsulation inside ICMP echo request payloads
+    # =========================================================================
+    for icmp_idx in range(3):
+        t += 0.3
+        icmp_payload = b"TUNNEL_DATA:CLASSIFIED_TACTICAL_COORDINATES:LAT=34.0837:LON=74.7973"
+        icmp_pkt = (
+            IP(src="10.10.2.91", dst="203.0.113.200")
+            / ICMP(type=8, code=0)
+            / Raw(load=icmp_payload)
+        )
+        icmp_pkt.time = t
+        packets.append(icmp_pkt)
+
     # Sort all packets strictly by timestamp
     packets.sort(key=lambda p: float(p.time))
     wrpcap(output_path, packets)

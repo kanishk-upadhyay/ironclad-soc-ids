@@ -233,3 +233,27 @@ class TestEndToEndPcapReplay:
         sids = [a.rule_sid for a in sig_alerts]
         assert 2000001 in sids or 2000003 in sids  # C2 Beacon
         assert 2000004 in sids  # Port scan
+
+
+class TestCliInterface:
+    """Verifies the headless CLI threat hunting runner."""
+
+    def test_cli_headless_normal_run(self):
+        from cli import run_headless_inspection
+        repo_root = Path(__file__).resolve().parent.parent
+        pcap_path = str(repo_root / "samples" / "normal_traffic.pcap")
+
+        results = run_headless_inspection(pcap_path=pcap_path, dry_run=True)
+        assert results["packets_processed"] > 0
+        assert results["critical_threats"] == 0
+
+    def test_cli_headless_attack_run(self):
+        from cli import run_headless_inspection
+        repo_root = Path(__file__).resolve().parent.parent
+        pcap_path = str(repo_root / "samples" / "c2_beacon_scan.pcap")
+
+        results = run_headless_inspection(pcap_path=pcap_path, dry_run=True)
+        assert results["packets_processed"] > 0
+        assert results["total_threats"] > 0
+        assert results["critical_threats"] > 0
+        assert len(results["soar_policies"]) > 0
