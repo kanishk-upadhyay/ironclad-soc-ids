@@ -22,6 +22,8 @@ from engine.feature_extractor import (
     FlowRecord,
     PacketMetadata,
     calculate_entropy,
+    extract_ja3,
+    format_hexdump,
 )
 from engine.packet_sniffer import PacketSniffer
 from engine.signature_matcher import SignatureAlert, SignatureMatcher
@@ -116,6 +118,41 @@ class TestFeatureExtractor:
         assert len(all_flushed) == 1
         assert len(mgr.flows) == 0
 
+    def test_hexdump_formatter(self):
+        sample = b"GET /tactical/telemetry HTTP/1.1\r\nHost: c4i.mil\r\n\r\n"
+        dump = format_hexdump(sample, max_bytes=64)
+        assert "0000" in dump
+        assert "47 45 54 20" in dump
+        assert "|GET /tactical/te|" in dump
+
+    def test_ja3_extraction(self):
+        import struct
+        # Construct synthetic TLS Client Hello
+        record_ver = b"\x03\x01"
+        hs_ver = struct.pack("!H", 771)  # TLS 1.2
+        rand = b"\x11" * 32
+        sess = b"\x00"
+        ciphers = struct.pack("!H", 4) + struct.pack("!HH", 0xc02f, 0xc030)
+        comp = b"\x01\x00"
+        curves = struct.pack("!H", 4) + struct.pack("!HH", 23, 24)
+        ext_curves = struct.pack("!HH", 10, len(curves)) + curves
+        points = struct.pack("!B", 1) + b"\x00"
+        ext_points = struct.pack("!HH", 11, len(points)) + points
+        ext_blob = ext_curves + ext_points
+        exts = struct.pack("!H", len(ext_blob)) + ext_blob
+
+        ch_body = hs_ver + rand + sess + ciphers + comp + exts
+        hs_header = b"\x01" + struct.pack("!I", len(ch_body))[1:]
+        rec_payload = hs_header + ch_body
+        rec_header = b"\x16" + record_ver + struct.pack("!H", len(rec_payload))
+        tls_pkt = rec_header + rec_payload
+
+        ja3_str, ja3_hash = extract_ja3(tls_pkt)
+        assert ja3_str is not None
+        assert ja3_hash is not None
+        assert ja3_str == "771,49199-49200,10-11,23-24,0"
+        assert len(ja3_hash) == 32
+
 
 class TestSignatureMatcher:
     """Verifies deterministic Snort/Suricata style rule matching."""
@@ -156,6 +193,23 @@ class TestSignatureMatcher:
         alert_sids = [a.rule_sid for a in alerts]
         assert 2000004 in alert_sids  # RECON_SCAN Stealth SYN Port Probe
         assert 2000005 in alert_sids  # RECON_SCAN Tactical Network SMB
+
+    def test_ja3_signature_matching(self):
+        matcher = SignatureMatcher()
+        meta = PacketMetadata(
+            timestamp=1000.0,
+            src_ip="10.10.2.45",
+            dst_ip="198.51.100.88",
+            src_port=49201,
+            dst_port=443,
+            proto="tcp",
+            length=250,
+            flags="PA",
+            ja3_hash="a0e9f5d64349fb13191bc781f81f42e1",  # Cobalt Strike JA3
+        )
+        alerts = matcher.evaluate_packet(meta)
+        alert_sids = [a.rule_sid for a in alerts]
+        assert 2000010 in alert_sids  # Cobalt Strike Known JA3 TLS Fingerprint
 
 
 class TestMLAnomalyDetector:

@@ -15,7 +15,9 @@ import pytest
 
 from defense.firewall_soar import FirewallSoarEngine
 from threat_intel.mitre_mapper import MitreEnrichment, MitreMapper
+from threat_intel.sitrep_generator import SitrepGenerator
 from threat_intel.stix_exporter import StixExporter
+from dashboard.topology_visualizer import generate_topology_svg
 
 
 class TestMitreMapper:
@@ -145,3 +147,86 @@ class TestFirewallSoar:
         rolled_back = soar.rollback_policy("203.0.113.5")
         assert rolled_back is True
         assert "ROLLED_BACK" in policy.status
+
+
+class TestSitrepGenerator:
+    """Verifies DGIS military Situation Report (SITREP) synthesis."""
+
+    def test_sitrep_generation_with_threats(self):
+        soar = FirewallSoarEngine(dry_run=True)
+        policy = soar.generate_policy(
+            src_ip="198.51.100.88",
+            threat_category="APT_C2_BEACON",
+            mitre_technique="T1071.001",
+            severity="CRITICAL",
+        )
+        mock_alerts = [
+            {
+                "title": "APT C2 Beaconing Detected",
+                "severity": "CRITICAL",
+                "src_ip": "10.10.2.45",
+                "dst_ip": "198.51.100.88",
+                "src_port": 49201,
+                "dst_port": 8443,
+                "proto": "tcp",
+                "mitre_technique": "T1071.001",
+                "mitre_tactic": "Command and Control",
+                "dgis_guidance": "Quarantine host at tactical router.",
+            }
+        ]
+
+        gen = SitrepGenerator()
+        sitrep_md = gen.generate_sitrep_markdown(
+            telemetry_source="c2_beacon_scan.pcap",
+            packets_count=60,
+            flows_count=10,
+            alerts=mock_alerts,
+            soar_policies=[policy] if policy else [],
+        )
+
+        assert "RESTRICTED // MILITARY CYBER OPERATIONS SITREP" in sitrep_md
+        assert "CYBERCON 1" in sitrep_md
+        assert "10.10.2.45" in sitrep_md
+        assert "198.51.100.88" in sitrep_md
+        assert "T1071.001" in sitrep_md
+        assert "iptables" in sitrep_md
+
+    def test_sitrep_generation_clean_baseline(self):
+        gen = SitrepGenerator()
+        sitrep_md = gen.generate_sitrep_markdown(
+            telemetry_source="normal_traffic.pcap",
+            packets_count=71,
+            flows_count=15,
+            alerts=[],
+            soar_policies=[],
+        )
+
+        assert "CYBERCON 4 (NORMAL DEFENSIVE POSTURE)" in sitrep_md
+        assert "Tactical enclave perimeter remained secure" in sitrep_md
+
+
+class TestTopologyVisualizer:
+    """Verifies SVG Attack Topology Visualizer rendering."""
+
+    def test_topology_svg_structure(self):
+        flows = [
+            {"src_ip": "10.0.0.1", "dst_ip": "10.10.1.10"},
+            {"src_ip": "10.10.2.45", "dst_ip": "198.51.100.88"},
+        ]
+        alerts = [
+            {
+                "src_ip": "10.10.2.45",
+                "dst_ip": "198.51.100.88",
+                "mitre_technique": "T1071.001",
+            }
+        ]
+
+        svg = generate_topology_svg(flows, alerts)
+        assert "<svg" in svg
+        assert "</svg>" in svg
+        assert "ZONE A: SECURE TACTICAL GATEWAY" in svg
+        assert "ZONE B: FIELD SECTOR TERMINALS" in svg
+        assert "ZONE C: ADVERSARY INFRASTRUCTURE" in svg
+        assert "10.10.2.45" in svg
+        assert "198.51.100.88" in svg
+        assert "[T1071.001]" in svg

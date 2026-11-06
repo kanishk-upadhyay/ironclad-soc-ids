@@ -26,6 +26,7 @@ class SignatureRule:
     flags: Optional[Set[str]] = None
     content: Optional[bytes] = None
     nocase: bool = False
+    ja3: Optional[str] = None
     mitre_id: str = "T1071"
     mitre_tactic: str = "Command and Control"
     severity: str = "HIGH"  # CRITICAL, HIGH, MEDIUM, LOW
@@ -35,6 +36,13 @@ class SignatureRule:
         if self.proto == "any" or self.proto == "ip":
             return True
         return self.proto.lower() == pkt_proto.lower()
+
+    def matches_ja3(self, pkt_ja3: Optional[str]) -> bool:
+        if self.ja3 is None:
+            return True
+        if not pkt_ja3:
+            return False
+        return self.ja3.lower() == pkt_ja3.lower()
 
     def matches_port(self, pkt_port: int, target: str) -> bool:
         if target == "any":
@@ -86,6 +94,7 @@ class SignatureAlert:
     dst_port: int
     proto: str
     matched_content: Optional[str] = None
+    ja3_hash: Optional[str] = None
 
 
 DEFAULT_MILITARY_RULES: List[str] = [
@@ -93,6 +102,8 @@ DEFAULT_MILITARY_RULES: List[str] = [
     'alert tcp any any -> any any (msg:"APT_C2 Cobalt Strike Malleable HTTP Beacon Detected"; content:"/api/v1/beacon"; nocase; sid:2000001; mitre:T1071.001; severity:CRITICAL;)',
     'alert tcp any any -> any any (msg:"APT_C2 Havoc Demon Agent Heartbeat Sequence"; content:"|48 61 76 6f 63 5f 44 65 6d 6f 6e|"; sid:2000002; mitre:T1071.001; severity:CRITICAL;)',
     'alert ip any any -> any any (msg:"APT_C2 Military Tactical C2 Heartbeat Ping"; content:"TACTICAL_C2_PING"; nocase; sid:2000003; mitre:T1071; severity:HIGH;)',
+    'alert tcp any any -> any any (msg:"APT_C2 Cobalt Strike Known JA3 TLS Fingerprint"; ja3:"a0e9f5d64349fb13191bc781f81f42e1"; sid:2000010; mitre:T1071.001; severity:CRITICAL;)',
+    'alert tcp any any -> any any (msg:"APT_C2 Metasploit Reverse HTTPS JA3 TLS Fingerprint"; ja3:"b32309a26951912be7dba376398abc3b"; sid:2000011; mitre:T1071.001; severity:CRITICAL;)',
 
     # Tactical Reconnaissance / Scanning
     'alert tcp any any -> any 21,22,23,135,139,445,3389,4444,8080 (msg:"RECON_SCAN Stealth SYN Port Probe on Tactical Services"; flags:S; sid:2000004; mitre:T1046; severity:HIGH;)',
@@ -156,6 +167,7 @@ class SignatureMatcher:
         flags = None
         content_bytes = None
         nocase = False
+        ja3 = None
         mitre_id = "T1071"
         mitre_tactic = "Command and Control"
         severity = "HIGH"
@@ -178,6 +190,8 @@ class SignatureMatcher:
                     flags = set(val.upper())
                 elif key == "content":
                     content_bytes = self._parse_content_string(val)
+                elif key == "ja3":
+                    ja3 = val.lower()
                 elif key == "mitre":
                     mitre_id = val
                 elif key == "severity":
@@ -200,6 +214,7 @@ class SignatureMatcher:
             flags=flags,
             content=content_bytes,
             nocase=nocase,
+            ja3=ja3,
             mitre_id=mitre_id,
             mitre_tactic=mitre_tactic,
             severity=severity,
@@ -220,10 +235,14 @@ class SignatureMatcher:
                 continue
             if not rule.matches_content(pkt.payload):
                 continue
+            if not rule.matches_ja3(pkt.ja3_hash):
+                continue
 
             matched_preview = None
             if rule.content:
                 matched_preview = rule.content.decode("latin1", errors="replace")[:64]
+            elif rule.ja3:
+                matched_preview = f"JA3:{rule.ja3}"
 
             alerts.append(
                 SignatureAlert(
@@ -239,6 +258,7 @@ class SignatureMatcher:
                     dst_port=pkt.dst_port,
                     proto=pkt.proto,
                     matched_content=matched_preview,
+                    ja3_hash=pkt.ja3_hash,
                 )
             )
         return alerts

@@ -6,7 +6,9 @@ features from raw network packets to power ML anomaly detection and C2 beacon hu
 
 from __future__ import annotations
 
+import hashlib
 import math
+import struct
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -29,6 +31,87 @@ FEATURE_NAMES: List[str] = [
     "syn_ratio",
     "flow_entropy",
 ]
+
+GREASE_TABLE = {
+    0x0a0a, 0x1a1a, 0x2a2a, 0x3a3a, 0x4a4a, 0x5a5a, 0x6a6a, 0x7a7a,
+    0x8a8a, 0x9a9a, 0xaaaa, 0xbaba, 0xcaca, 0xdada, 0xeaea, 0xfafa
+}
+
+
+def format_hexdump(data: bytes, max_bytes: int = 128) -> str:
+    """Produces canonical Wireshark/tcpdump hex and ASCII side-by-side dump."""
+    if not data:
+        return "(No application payload bytes)"
+    data = data[:max_bytes]
+    lines = []
+    for i in range(0, len(data), 16):
+        chunk = data[i : i + 16]
+        left = " ".join(f"{b:02x}" for b in chunk[:8])
+        right = " ".join(f"{b:02x}" for b in chunk[8:])
+        hex_str = f"{left}  {right}" if right else left
+        ascii_str = "".join(chr(b) if 32 <= b <= 126 else "." for b in chunk)
+        lines.append(f"{i:04x}  {hex_str:<49} |{ascii_str}|")
+    return "\n".join(lines)
+
+
+def extract_ja3(payload: bytes) -> Tuple[Optional[str], Optional[str]]:
+    """Passively extracts JA3 string and MD5 fingerprint from TLS Client Hello packets.
+    Returns (ja3_str, ja3_hash) or (None, None) if packet is not a TLS Client Hello.
+    """
+    if len(payload) < 44 or payload[0] != 0x16 or payload[5] != 0x01:
+        return None, None
+    try:
+        tls_version = struct.unpack("!H", payload[9:11])[0]
+        pos = 43
+        session_id_len = payload[pos]
+        pos += 1 + session_id_len
+        if pos + 2 > len(payload):
+            return None, None
+        cipher_len = struct.unpack("!H", payload[pos : pos + 2])[0]
+        pos += 2
+        ciphers = []
+        for i in range(0, cipher_len, 2):
+            if pos + i + 2 <= len(payload):
+                c = struct.unpack("!H", payload[pos + i : pos + i + 2])[0]
+                if c not in GREASE_TABLE:
+                    ciphers.append(str(c))
+        pos += cipher_len
+        if pos >= len(payload):
+            return None, None
+        comp_len = payload[pos]
+        pos += 1 + comp_len
+        if pos + 2 > len(payload):
+            return None, None
+        ext_len = struct.unpack("!H", payload[pos : pos + 2])[0]
+        pos += 2
+        end_ext = min(len(payload), pos + ext_len)
+        extensions = []
+        curves = []
+        point_formats = []
+        while pos + 4 <= end_ext:
+            ext_type, elen = struct.unpack("!HH", payload[pos : pos + 4])
+            pos += 4
+            if ext_type not in GREASE_TABLE:
+                extensions.append(str(ext_type))
+                if ext_type == 10 and elen >= 2 and pos + 2 <= len(payload):  # supported_groups
+                    glen = struct.unpack("!H", payload[pos : pos + 2])[0]
+                    for g in range(0, glen, 2):
+                        if pos + 2 + g + 2 <= len(payload):
+                            group = struct.unpack("!H", payload[pos + 2 + g : pos + 4 + g])[0]
+                            if group not in GREASE_TABLE:
+                                curves.append(str(group))
+                elif ext_type == 11 and elen >= 1 and pos < len(payload):  # ec_point_formats
+                    pflen = payload[pos]
+                    for pf in range(pflen):
+                        if pos + 1 + pf < len(payload):
+                            point_formats.append(str(payload[pos + 1 + pf]))
+            pos += elen
+
+        ja3_str = f"{tls_version},{'-'.join(ciphers)},{'-'.join(extensions)},{'-'.join(curves)},{'-'.join(point_formats)}"
+        ja3_hash = hashlib.md5(ja3_str.encode("utf-8")).hexdigest()
+        return ja3_str, ja3_hash
+    except Exception:
+        return None, None
 
 
 def calculate_entropy(payload: bytes) -> float:
@@ -82,6 +165,8 @@ class PacketMetadata:
     length: int
     flags: str = ""
     payload: bytes = b""
+    ja3_hash: Optional[str] = None
+    ja3_str: Optional[str] = None
 
 
 @dataclass
@@ -103,12 +188,15 @@ class FlowRecord:
     psh_count: int = 0
     payload_sample: bytearray = field(default_factory=bytearray)
     max_payload_sample_size: int = 4096
+    ja3_hash: Optional[str] = None
 
     def add_packet(self, pkt: PacketMetadata) -> None:
         """Incorporate a new packet into this flow record."""
         self.last_time = max(self.last_time, pkt.timestamp)
         self.packet_lengths.append(pkt.length)
         self.packet_timestamps.append(pkt.timestamp)
+        if pkt.ja3_hash and not self.ja3_hash:
+            self.ja3_hash = pkt.ja3_hash
 
         is_forward = (pkt.src_ip == self.key.src_ip and pkt.src_port == self.key.src_port)
         if is_forward:
@@ -232,6 +320,8 @@ class FlowRecord:
             "bwd_packets": self.packets_reverse,
             "fwd_bytes": self.bytes_forward,
             "bwd_bytes": self.bytes_reverse,
+            "ja3_hash": self.ja3_hash,
+            "hexdump": format_hexdump(bytes(self.payload_sample), max_bytes=128),
             "features": feat_dict,
         }
 

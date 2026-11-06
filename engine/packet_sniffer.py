@@ -19,7 +19,7 @@ from scapy.packet import Packet
 from scapy.sendrecv import AsyncSniffer
 from scapy.utils import PcapReader
 
-from engine.feature_extractor import FlowManager, FlowRecord, PacketMetadata
+from engine.feature_extractor import FlowManager, FlowRecord, PacketMetadata, extract_ja3
 from engine.signature_matcher import SignatureAlert, SignatureMatcher
 
 
@@ -61,6 +61,11 @@ def parse_scapy_packet(pkt: Packet) -> Optional[PacketMetadata]:
         if hasattr(icmp_layer, "load"):
             payload = bytes(icmp_layer.load)
 
+    ja3_str = None
+    ja3_hash = None
+    if payload and len(payload) >= 44 and payload[0] == 0x16:
+        ja3_str, ja3_hash = extract_ja3(payload)
+
     return PacketMetadata(
         timestamp=timestamp,
         src_ip=src_ip,
@@ -71,6 +76,8 @@ def parse_scapy_packet(pkt: Packet) -> Optional[PacketMetadata]:
         length=length,
         flags=flags,
         payload=payload,
+        ja3_hash=ja3_hash,
+        ja3_str=ja3_str,
     )
 
 

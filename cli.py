@@ -22,6 +22,7 @@ from engine.packet_sniffer import PacketSniffer
 from engine.signature_matcher import SignatureMatcher
 from ml.model import HybridAnomalyDetector
 from threat_intel.mitre_mapper import MitreMapper
+from threat_intel.sitrep_generator import SitrepGenerator
 from threat_intel.stix_exporter import StixExporter
 
 
@@ -136,6 +137,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", default=True, help="Enable SOAR dry-run mode (default)")
     parser.add_argument("--export-stix", type=str, help="Export threat report as OASIS STIX 2.1 JSON file")
     parser.add_argument("--export-soar", type=str, help="Export dynamic firewall containment shell script")
+    parser.add_argument("--export-sitrep", type=str, help="Export military Situation Report (SITREP) in Markdown")
     parser.add_argument("--json", action="store_true", help="Output raw JSON to stdout")
     parser.add_argument("--fail-on-critical", action="store_true", help="Exit code 2 if critical threats detected")
 
@@ -162,6 +164,20 @@ def main():
             f.write("\n".join(lines) + "\n")
         if not args.json:
             print(f"[✓] Exported SOAR Firewall rules to: {args.export_soar}")
+
+    if args.export_sitrep:
+        sitrep_gen = SitrepGenerator()
+        sitrep_md = sitrep_gen.generate_sitrep_markdown(
+            telemetry_source=results["pcap"],
+            packets_count=results["packets_processed"],
+            flows_count=results["flows_analyzed"],
+            alerts=results["alerts"],
+            soar_policies=results["soar_policies"],
+        )
+        with open(args.export_sitrep, "w") as f:
+            f.write(sitrep_md)
+        if not args.json:
+            print(f"[✓] Exported Military SITREP document to: {args.export_sitrep}")
 
     if args.json:
         # Output clean JSON for automation

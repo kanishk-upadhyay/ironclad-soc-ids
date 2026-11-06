@@ -26,12 +26,14 @@ import pandas as pd
 import streamlit as st
 
 from defense.firewall_soar import FirewallSoarEngine, IsolationPolicy
-from engine.feature_extractor import FEATURE_NAMES, FlowManager, FlowRecord
+from engine.feature_extractor import FEATURE_NAMES, FlowManager, FlowRecord, format_hexdump
 from engine.packet_sniffer import PacketSniffer
 from engine.signature_matcher import SignatureAlert, SignatureMatcher
 from ml.model import HybridAnomalyDetector
 from threat_intel.mitre_mapper import MitreMapper
+from threat_intel.sitrep_generator import SitrepGenerator
 from threat_intel.stix_exporter import StixExporter
+from dashboard.topology_visualizer import generate_topology_svg
 
 # Forward/backward compatible width dictionary for Streamlit
 STRETCH_KW = {"width": "stretch"} if "width" in inspect.signature(st.dataframe).parameters else {"use_container_width": True}
@@ -337,6 +339,8 @@ def execute_pcap_forensics(
             "proto": pkt_meta.proto,
             "length": pkt_meta.length,
             "flags": pkt_meta.flags,
+            "ja3_hash": pkt_meta.ja3_hash or "N/A",
+            "hexdump": format_hexdump(pkt_meta.payload, max_bytes=64) if pkt_meta.payload else "(None)",
         })
         for s_alert in sig_alerts:
             signature_hits.append(s_alert)
@@ -363,6 +367,8 @@ def execute_pcap_forensics(
                 "dgis_guidance": mitre.dgis_guidance,
                 "details": f"Deterministic Suricata SID [{s_alert.rule_sid}] matched header pattern.",
                 "policy": policy,
+                "hexdump": format_hexdump(pkt_meta.payload, max_bytes=128) if pkt_meta.payload else None,
+                "ja3_hash": s_alert.ja3_hash or pkt_meta.ja3_hash,
             })
 
         if completed_flow is not None:
@@ -413,6 +419,8 @@ def execute_pcap_forensics(
                 "details": verdict.explanation,
                 "confidence": verdict.confidence,
                 "policy": policy,
+                "hexdump": f_dict.get("hexdump"),
+                "ja3_hash": f_dict.get("ja3_hash"),
             })
 
     return {
@@ -599,8 +607,9 @@ def main():
     st.markdown("<div style='margin-bottom: 24px;'></div>", unsafe_allow_html=True)
 
     # Main Tabbed Operations Desks
-    tab_alerts, tab_forensics, tab_mitre, tab_soar, tab_explorer = st.tabs([
+    tab_alerts, tab_topology, tab_forensics, tab_mitre, tab_soar, tab_explorer = st.tabs([
         "🚨 INCIDENT COMMAND & TRIAGE",
+        "🌐 TACTICAL ATTACK TOPOLOGY",
         "📡 C2 BEACONING & ML FORENSICS",
         "🎯 MITRE ATT&CK KILL-CHAIN MATRIX",
         "🛡️ AUTOMATED DEFENSE & SOAR CONSOLE",
@@ -663,6 +672,18 @@ def main():
 
                         st.markdown(f"**Diagnostic Evidence:** `{alert['details']}`")
 
+                        if alert.get("ja3_hash"):
+                            st.markdown(f"""
+                            <div style="background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.35); padding: 6px 12px; border-radius: 4px; margin-top: 8px; margin-bottom: 8px;">
+                                <span style="font-family: 'Chakra Petch', sans-serif; font-size: 0.72rem; font-weight: 700; color: #818cf8; text-transform: uppercase;">🔒 TLS Client Fingerprint (JA3)</span><br>
+                                <code style="font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; color: #c7d2fe;">MD5: {alert['ja3_hash']}</code>
+                            </div>
+                            """, unsafe_allow_html=True)
+
+                        if alert.get("hexdump"):
+                            with st.expander("🔍 Inspect Raw Frame Payload (Wireshark Hexdump)", expanded=False):
+                                st.code(alert["hexdump"], language="text")
+
                         st.markdown(f"""
                         <div style="background: rgba(14, 165, 233, 0.1); border-left: 3px solid #0ea5e9; padding: 10px 14px; border-radius: 4px; margin-top: 12px;">
                             <div style="font-family: 'Chakra Petch', sans-serif; font-size: 0.75rem; font-weight: 700; color: #38bdf8; text-transform: uppercase;">
@@ -683,6 +704,46 @@ def main():
                         if policy:
                             st.markdown("<div style='font-size: 0.75rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; margin-top: 8px;'>Active SOAR Quarantine Command:</div>", unsafe_allow_html=True)
                             st.code(policy.iptables_cmd, language="bash")
+
+    # =========================================================================
+    # TAB 2: Tactical Attack Topology
+    # =========================================================================
+    with tab_topology:
+        st.markdown("""
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 1.1rem; font-weight: 700; color: #f8fafc; margin-bottom: 4px;">
+            TACTICAL NETWORK ATTACK TOPOLOGY & VECTOR MAP
+        </div>
+        <div style="font-size: 0.82rem; color: #94a3b8; margin-bottom: 16px;">
+            Dynamic spatial mapping of tactical gateways, compromised field sector terminals, and external adversary infrastructure.
+        </div>
+        """, unsafe_allow_html=True)
+
+        topo_svg = generate_topology_svg(results["flows"], results["alerts"])
+        st.markdown(topo_svg, unsafe_allow_html=True)
+
+        st.markdown("<div style='margin-top: 18px;'></div>", unsafe_allow_html=True)
+        c_t1, c_t2, c_t3 = st.columns(3)
+        with c_t1:
+            st.markdown("""
+            <div style="background: rgba(14, 165, 233, 0.1); border: 1px solid rgba(14, 165, 233, 0.3); border-radius: 6px; padding: 12px;">
+                <div style="font-family: 'Chakra Petch', sans-serif; font-size: 0.8rem; font-weight: 700; color: #38bdf8;">ZONE A: SECURE GATEWAY & DNS</div>
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 4px;">Tactical Operations Center (TOC) authoritative relays, NTP time sync, and boundary routers.</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with c_t2:
+            st.markdown("""
+            <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 6px; padding: 12px;">
+                <div style="font-family: 'Chakra Petch', sans-serif; font-size: 0.8rem; font-weight: 700; color: #fbbf24;">ZONE B: FIELD SECTOR NODES</div>
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 4px;">Forward field squad radios, ruggedized combat terminals, and IoT sensor telemetry stations.</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with c_t3:
+            st.markdown("""
+            <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 12px;">
+                <div style="font-family: 'Chakra Petch', sans-serif; font-size: 0.8rem; font-weight: 700; color: #f87171;">ZONE C: ADVERSARY INFRASTRUCTURE</div>
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 4px;">Rogue foreign IP relays, reconnaissance scanning hosts, and covert exfiltration dropboxes.</div>
+            </div>
+            """, unsafe_allow_html=True)
 
     # =========================================================================
     # TAB 2: C2 Beaconing & ML Forensics
@@ -829,7 +890,7 @@ def main():
             - **Rollback Guarantee**: Every generated isolation policy includes a counterpart deletion rule (`iptables -D`) to reverse isolation immediately in case of an operational override.
             """)
 
-        c_exp1, c_exp2, c_exp3 = st.columns(3)
+        c_exp1, c_exp2, c_exp3, c_exp4 = st.columns(4)
         stix_exporter = StixExporter()
         stix_bundle_json = stix_exporter.export_to_json(alerts)
 
@@ -866,6 +927,27 @@ def main():
                 **STRETCH_KW,
             )
 
+        sitrep_gen = SitrepGenerator()
+        sitrep_md = sitrep_gen.generate_sitrep_markdown(
+            telemetry_source=pcap_source,
+            packets_count=total_pkts,
+            flows_count=total_flws,
+            alerts=alerts,
+            soar_policies=soar_policies,
+        )
+
+        with c_exp4:
+            st.download_button(
+                label="🎖️ Export Military SITREP (AAR)",
+                data=sitrep_md,
+                file_name=f"dgis_sitrep_{int(time.time())}.md",
+                mime="text/markdown",
+                **STRETCH_KW,
+            )
+
+        with st.expander("📄 Preview Official Military Situation Report (SITREP / AAR)", expanded=False):
+            st.markdown(sitrep_md)
+
         st.markdown("---")
         st.markdown("<div style='font-family: Chakra Petch; font-size: 1.0rem; font-weight: 600; color: #f8fafc; margin-bottom: 12px;'>ACTIVE QUARANTINE LEDGER & MULTI-PLATFORM DEFENSE COMMANDS</div>", unsafe_allow_html=True)
         if soar_policies:
@@ -898,7 +980,7 @@ def main():
             st.info("No active isolation policies generated.")
 
     # =========================================================================
-    # TAB 5: Deep Packet & Telemetry Explorer
+    # TAB 6: Deep Packet & Telemetry Explorer
     # =========================================================================
     with tab_explorer:
         st.markdown("""
@@ -914,6 +996,16 @@ def main():
             st.markdown("##### Completed Network Sessions (5-Tuple Flows)")
             cols_to_show = ["src_ip", "dst_ip", "src_port", "dst_port", "proto", "duration", "total_packets", "total_bytes", "is_anomaly", "threat_category", "confidence"]
             st.dataframe(flows_df[cols_to_show], **STRETCH_KW)
+
+            with st.expander("🔬 Deep Session Hexdump & JA3 Inspector", expanded=False):
+                selected_flow_idx = st.selectbox(
+                    "Select Flow to Inspect Payload Bytes:",
+                    range(len(flows_df)),
+                    format_func=lambda i: f"Flow #{i+1}: {flows_df.iloc[i]['src_ip']}:{flows_df.iloc[i]['src_port']} -> {flows_df.iloc[i]['dst_ip']}:{flows_df.iloc[i]['dst_port']} ({flows_df.iloc[i]['proto'].upper()}) - Threat: {flows_df.iloc[i]['threat_category']}"
+                )
+                selected_row = flows_df.iloc[selected_flow_idx]
+                st.markdown(f"**Session:** `{selected_row['src_ip']}:{selected_row['src_port']} ➔ {selected_row['dst_ip']}:{selected_row['dst_port']}` | **JA3 TLS:** `{selected_row.get('ja3_hash') or 'N/A'}`")
+                st.code(selected_row.get("hexdump", "(No payload bytes)"), language="text")
 
         if not packets_df.empty:
             st.markdown("##### Raw Ingested Packet Headers (First 100 Frames)")

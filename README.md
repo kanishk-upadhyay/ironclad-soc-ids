@@ -109,13 +109,20 @@ Every flagged intrusion and flow anomaly is enriched with standardized tactical 
 - **Zero-Friction Dry-Run Mode**: Safely simulates containment actions without requiring root privileges.
 - **Rollback Generator**: Instantly produces one-click unquarantine commands for operational continuity.
 
-### 5. 🌐 OASIS STIX 2.1 Threat Intel Export
-- Exports OASIS STIX 2.1 standard JSON bundles containing:
+### 5. 🌐 OASIS STIX 2.1 Threat Intel & Military SITREP Generator
+- **OASIS STIX 2.1 JSON Bundles**:
   - `identity` SDO (Indian Army DGIS Tactical SOC).
   - `attack-pattern` SDOs (MITRE ATT&CK techniques with kill-chain phases).
   - `indicator` SDOs (STIX pattern expressions for malicious IPv4 and traffic observables).
   - `observed-data` SDOs (standardized cyber-observable network objects).
   - `relationship` SROs (linking indicators to attack patterns).
+- **Official DGIS Military SITREP / AAR Generator**:
+  - Generates formal Indian Army Situation Reports formatted with standard military Date-Time Groups (DTG Zulu time), operational threat taxonomy, asset compromise roster, and commanding officer directives.
+
+### 6. 🌐 Spatial Attack Topology & Deep Packet Forensics
+- **Interactive Network Attack Topology Graph**: Spatial layout dynamically mapping internal military assets across Zone A (Secure Gateways & TOC DNS), Zone B (Field Squad Terminals), and Zone C (Adversary Infrastructure) with glowing directional attack vectors.
+- **Wireshark-Style Payload Inspector**: Side-by-side 16-byte hex dump and ASCII display for forensic analysis of suspicious frame contents.
+- **Passive JA3/JA3S TLS Client Fingerprinting**: Evaluates TLS Client Hello messages to identify known adversary tooling (Cobalt Strike, Metasploit HTTPS) even when payload content is encrypted.
 
 ---
 
@@ -125,9 +132,9 @@ Every flagged intrusion and flow anomaly is enriched with standardized tactical 
 ironclad-soc-ids/
 ├── engine/
 │   ├── __init__.py
-│   ├── packet_sniffer.py          # Packet ingestion & offline PCAP replay
-│   ├── feature_extractor.py       # 14-dim flow feature extraction & Shannon entropy
-│   └── signature_matcher.py       # Suricata/Snort-style signature parser & rule engine
+│   ├── packet_sniffer.py          # Packet ingestion, JA3 extraction & offline PCAP replay
+│   ├── feature_extractor.py       # 14-dim flow feature extraction, Shannon entropy & hexdump
+│   └── signature_matcher.py       # Suricata/Snort-style signature parser & JA3 rule engine
 ├── ml/
 │   ├── __init__.py
 │   ├── model.py                   # PyTorch Flow Autoencoder & Isolation Forest ensemble
@@ -140,21 +147,23 @@ ironclad-soc-ids/
 ├── threat_intel/
 │   ├── __init__.py
 │   ├── mitre_mapper.py            # Maps flow anomalies to MITRE ATT&CK techniques
+│   ├── sitrep_generator.py        # Indian Army DGIS military SITREP / AAR generator
 │   └── stix_exporter.py           # Formats intrusion alerts into OASIS STIX 2.1 JSON
 ├── defense/
 │   ├── __init__.py
 │   └── firewall_soar.py           # Auto-generates defensive iptables/nftables isolation rules
 ├── dashboard/
 │   ├── __init__.py
-│   └── soc_console.py             # Dark-mode Streamlit tactical SOC console
+│   ├── topology_visualizer.py     # Standalone SVG network attack topology visualizer
+│   └── soc_console.py             # Dark-mode Streamlit tactical SOC console (6 operations desks)
 ├── samples/
 │   ├── generate_pcaps.py          # Synthetic military PCAP generator
 │   ├── normal_traffic.pcap        # Benign command network traffic (DNS, NTP, HTTPS)
 │   └── c2_beacon_scan.pcap        # Synthetic C2 beaconing, port sweep & exfiltration
 ├── tests/
 │   ├── __init__.py
-│   ├── test_detector.py           # Feature extraction, signature & ML accuracy tests
-│   └── test_mitre.py              # MITRE mapping, STIX 2.1 & SOAR tests
+│   ├── test_detector.py           # Feature extraction, signature, JA3 & ML accuracy tests
+│   └── test_mitre.py              # MITRE mapping, STIX 2.1, SOAR, SITREP & Topology tests
 ├── .github/workflows/
 │   └── ci.yml                     # Multi-Python GitHub Actions CI workflow
 ├── cli.py                         # Headless military threat hunting CLI
@@ -190,14 +199,14 @@ pytest tests/ -v
 
 Expected output:
 ```
-============================== 19 passed in 1.80s ==============================
+============================== 25 passed in 1.82s ==============================
 ```
 
 ### 3. Headless CLI Inspection
-Inspect any PCAP directly from the terminal with automated STIX 2.1 and firewall exports:
+Inspect any PCAP directly from the terminal with automated STIX 2.1, military SITREP, and firewall exports:
 ```bash
-# Ingest adversary capture and generate defensive firewall rules
-python cli.py --pcap samples/c2_beacon_scan.pcap --export-stix threat_intel.json --export-soar quarantine.sh
+# Ingest adversary capture and generate defensive firewall rules, STIX bundle, and military SITREP
+python cli.py --pcap samples/c2_beacon_scan.pcap --export-stix threat_intel.json --export-soar quarantine.sh --export-sitrep sitrep.md
 
 # Ingest benign command capture (zero false positives)
 python cli.py --pcap samples/normal_traffic.pcap
@@ -208,10 +217,12 @@ python cli.py --pcap samples/normal_traffic.pcap
 streamlit run dashboard/soc_console.py
 ```
 Open your browser to `http://localhost:8501`. You can:
-- Replay `c2_beacon_scan.pcap` to observe live C2 beacon triage, port scan detection, and exfiltration alerts.
+- Observe the **Dynamic Attack Topology Graph** mapping internal military gateways, compromised field sector nodes, and adversary C2 infrastructure.
+- Inspect raw frame payloads with the **Wireshark-style Hex & ASCII Dump**.
+- Replay `c2_beacon_scan.pcap` to observe live C2 beacon triage, JA3 TLS fingerprint alerts, port scan sweeps, and exfiltration detection.
 - Replay `normal_traffic.pcap` to verify zero false-positives under benign tactical baseline traffic.
 - Upload any external `.pcap` or `.pcapng` capture for on-demand forensic inspection.
-- Download generated **OASIS STIX 2.1 JSON threat bundles** and **defensive iptables containment scripts**.
+- Download generated **OASIS STIX 2.1 JSON threat bundles**, **defensive iptables scripts**, and **official Indian Army DGIS SITREPs**.
 
 ---
 
