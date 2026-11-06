@@ -1,0 +1,22 @@
+{
+  "input_dim": 14,
+  "latent_dim": 8,
+  "ae_threshold": 0.03962468355894089,
+  "iforest_threshold": 0.55,
+  "feature_names": [
+    "flow_duration",
+    "total_packets",
+    "total_bytes",
+    "byte_ratio",
+    "packet_rate",
+    "byte_rate",
+    "mean_packet_size",
+    "std_packet_size",
+    "iat_mean",
+    "iat_std",
+    "iat_min",
+    "iat_max",
+    "syn_ratio",
+    "flow_entropy"
+  ]
+}
