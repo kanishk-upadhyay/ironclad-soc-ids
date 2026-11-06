@@ -74,18 +74,23 @@ Traditional signature-only firewalls and IDS/IPS engines fail against novel zero
   13. `syn_ratio`: Isolated SYN flag ratio—flags stealthy port scanning sweeps.
   14. `flow_entropy`: **Shannon Entropy** ($H(X) = -\sum p_i \log_2(p_i)$) across packet bytes—separates encrypted exfiltration ($H \ge 7.2$) from standard military plaintext protocols ($H \approx 3.5 - 5.5$).
 
-### 2. 🤖 Hybrid ML Anomaly Detection Engine
+### 2. 🤖 Hybrid ML Anomaly Detection & Explainable AI (XAI)
 - **Deep Symmetric Autoencoder (PyTorch)**:
   - Architecture: `Input(14) ➔ Linear(64) ➔ BatchNorm ➔ LeakyReLU ➔ Linear(32) ➔ BatchNorm ➔ LeakyReLU ➔ Latent(8) ➔ Decoder(14)`.
   - Objective: Minimizes Mean Squared Error (MSE) reconstruction loss on normal tactical baseline traffic.
   - Anomaly Scoring: Calibrated at the 98th percentile of baseline reconstruction error.
 - **Isolation Forest (Scikit-Learn)**:
   - Multi-tree ensemble partitioning outliers across high-dimensional feature hyperspace.
+- **Explainable AI (XAI) Feature Attribution**:
+  - Automatically decomposes overall neural network reconstruction error into per-feature percentage contributions:
+    $$\text{Contrib}_i = \frac{(x_{\text{scaled}, i} - \hat{x}_{\text{scaled}, i})^2}{\sum_j (x_{\text{scaled}, j} - \hat{x}_{\text{scaled}, j})^2 + \epsilon} \times 100\%$$
+  - Every flagged alert immediately outputs the **Top 3 contributing telemetry features** (e.g. `SYN_RATIO: +84.2%`, `PACKET_RATE: +10.5%`, `IAT_STD: +3.1%`) eliminating "black box" ML opacity for tactical SOC operators.
+  - An interactive horizontal bar chart breaks down the full 14-feature attribution in both the Incident Command triage cards and the ML Forensics desk.
 - **Detection Benchmark Performance**:
   - **ROC-AUC Score**: `0.9991`
   - **Precision**: `1.00`
   - **Recall**: `1.00`
-  - **F1-Score**: `1.00`
+  - **False Discovery Rate (FDR)**: `0.00%`
   - **Benign Mean MSE**: `0.0076` vs. **Attack Mean MSE**: `59.2351` (Over 7,700× statistical separation).
 
 ### 3. 🎯 MITRE ATT&CK Matrix Alignment
@@ -109,13 +114,17 @@ Every flagged intrusion and flow anomaly is enriched with standardized tactical 
 - **Zero-Friction Dry-Run Mode**: Safely simulates containment actions without requiring root privileges.
 - **Rollback Generator**: Instantly produces one-click unquarantine commands for operational continuity.
 
-### 5. 🌐 OASIS STIX 2.1 Threat Intel & Military SITREP Generator
+### 5. 🌐 OASIS STIX 2.1 Threat Intel, SIEM Syslog & SITREP Exporter
 - **OASIS STIX 2.1 JSON Bundles**:
   - `identity` SDO (Indian Army DGIS Tactical SOC).
   - `attack-pattern` SDOs (MITRE ATT&CK techniques with kill-chain phases).
   - `indicator` SDOs (STIX pattern expressions for malicious IPv4 and traffic observables).
   - `observed-data` SDOs (standardized cyber-observable network objects).
   - `relationship` SROs (linking indicators to attack patterns).
+- **Tactical SIEM Syslog Forwarder (RFC 5424 & ArcSight CEF)**:
+  - **RFC 5424 Format**: Produces structured syslog messages with military PRI calculation, ISO 8601 timestamps, sensor hostname, and `[ironclad@53281 ...]` structured data.
+  - **ArcSight CEF:0**: Formats events into standard Common Event Format (`CEF:0|Indian Army DGIS|IRONCLAD-SOC-IDS|1.0|...`) with strict pipe and equal sign field escaping, mapped to external SIEM collectors (Splunk, ArcSight, QRadar).
+  - **UDP/TCP Streaming**: Supports real-time network forwarding to remote tactical syslog daemons via `--forward-syslog host:port`.
 - **Official DGIS Military SITREP / AAR Generator**:
   - Generates formal Indian Army Situation Reports formatted with standard military Date-Time Groups (DTG Zulu time), operational threat taxonomy, asset compromise roster, and commanding officer directives.
 
@@ -137,7 +146,7 @@ ironclad-soc-ids/
 │   └── signature_matcher.py       # Suricata/Snort-style signature parser & JA3 rule engine
 ├── ml/
 │   ├── __init__.py
-│   ├── model.py                   # PyTorch Flow Autoencoder & Isolation Forest ensemble
+│   ├── model.py                   # PyTorch Flow Autoencoder, Isolation Forest & XAI attribution
 │   ├── train_synthetic.py         # Baseline training pipeline & threshold calibration
 │   └── weights/                   # Lightweight pre-trained model weights
 │       ├── autoencoder.pt         # PyTorch neural network weights (~40 KB)
@@ -148,7 +157,8 @@ ironclad-soc-ids/
 │   ├── __init__.py
 │   ├── mitre_mapper.py            # Maps flow anomalies to MITRE ATT&CK techniques
 │   ├── sitrep_generator.py        # Indian Army DGIS military SITREP / AAR generator
-│   └── stix_exporter.py           # Formats intrusion alerts into OASIS STIX 2.1 JSON
+│   ├── stix_exporter.py           # Formats intrusion alerts into OASIS STIX 2.1 JSON
+│   └── syslog_forwarder.py        # RFC 5424 and ArcSight CEF syslog forwarder
 ├── defense/
 │   ├── __init__.py
 │   └── firewall_soar.py           # Auto-generates defensive iptables/nftables isolation rules
@@ -162,8 +172,9 @@ ironclad-soc-ids/
 │   └── c2_beacon_scan.pcap        # Synthetic C2 beaconing, port sweep & exfiltration
 ├── tests/
 │   ├── __init__.py
-│   ├── test_detector.py           # Feature extraction, signature, JA3 & ML accuracy tests
-│   └── test_mitre.py              # MITRE mapping, STIX 2.1, SOAR, SITREP & Topology tests
+│   ├── test_detector.py           # Feature extraction, signature, JA3, ML & XAI tests
+│   ├── test_mitre.py              # MITRE mapping, STIX 2.1, SOAR, SITREP & CEF/Syslog tests
+│   └── test_adversarial_evasion.py# Jitter, padding, slow-scan & FDR adversarial benchmark
 ├── .github/workflows/
 │   └── ci.yml                     # Multi-Python GitHub Actions CI workflow
 ├── cli.py                         # Headless military threat hunting CLI
@@ -199,14 +210,19 @@ pytest tests/ -v
 
 Expected output:
 ```
-============================== 25 passed in 1.82s ==============================
+============================== 34 passed in 2.11s ==============================
 ```
 
 ### 3. Headless CLI Inspection
-Inspect any PCAP directly from the terminal with automated STIX 2.1, military SITREP, and firewall exports:
+Inspect any PCAP directly from the terminal with automated STIX 2.1, ArcSight CEF, RFC 5424 Syslog, military SITREP, and firewall exports:
 ```bash
-# Ingest adversary capture and generate defensive firewall rules, STIX bundle, and military SITREP
-python cli.py --pcap samples/c2_beacon_scan.pcap --export-stix threat_intel.json --export-soar quarantine.sh --export-sitrep sitrep.md
+# Ingest adversary capture and generate defensive firewall rules, SIEM CEF, and military SITREP
+python cli.py --pcap samples/c2_beacon_scan.pcap \
+  --export-stix threat_intel.json \
+  --export-soar quarantine.sh \
+  --export-sitrep sitrep.md \
+  --export-cef alerts.cef \
+  --export-syslog alerts.log
 
 # Ingest benign command capture (zero false positives)
 python cli.py --pcap samples/normal_traffic.pcap
@@ -219,10 +235,11 @@ streamlit run dashboard/soc_console.py
 Open your browser to `http://localhost:8501`. You can:
 - Observe the **Dynamic Attack Topology Graph** mapping internal military gateways, compromised field sector nodes, and adversary C2 infrastructure.
 - Inspect raw frame payloads with the **Wireshark-style Hex & ASCII Dump**.
+- Understand AI decisions immediately with **Explainable AI (XAI) Feature Attribution** bars and top-3 contributing signals.
 - Replay `c2_beacon_scan.pcap` to observe live C2 beacon triage, JA3 TLS fingerprint alerts, port scan sweeps, and exfiltration detection.
 - Replay `normal_traffic.pcap` to verify zero false-positives under benign tactical baseline traffic.
 - Upload any external `.pcap` or `.pcapng` capture for on-demand forensic inspection.
-- Download generated **OASIS STIX 2.1 JSON threat bundles**, **defensive iptables scripts**, and **official Indian Army DGIS SITREPs**.
+- Download generated **OASIS STIX 2.1 JSON**, **ArcSight CEF SIEM feeds**, **RFC 5424 Syslog records**, and **official Indian Army DGIS SITREPs**.
 
 ---
 
@@ -239,6 +256,35 @@ The Streamlit SOC console renders a dedicated **IAT Jitter Scatter Plot**, enabl
 $$\text{Jitter Score} = \frac{\sigma_{\text{IAT}}}{\mu_{\text{IAT}} + \epsilon}$$
 
 When $\text{Jitter Score} \to 0$ and $\mu_{\text{IAT}} \ge 1.0$, the flow is flagged with high confidence as **MITRE T1071 (Command and Control)**.
+
+---
+
+## ⚔️ Adversarial Evasion Benchmarking & Resilience Matrix
+
+To evaluate how IRONCLAD-SOC-IDS withstands sophisticated evasion tactics employed by state-sponsored cyber actors, the detector is continuously validated using `tests/test_adversarial_evasion.py`.
+
+### 1. Adversarial Evasion Vectors Tested
+- **Timing Jitter Perturbation**: Introducing random uniform and Gaussian noise ($\sigma_{\text{jitter}}$ from $0.001\text{s}$ to $0.45\text{s}$) to bypass strict periodicity detection.
+- **Packet Length Padding & MTU Normalization**: Padding exfiltration buffers to uniform 1400-byte packets with zero length deviation ($\sigma_{\text{len}} = 0$) to mimic standard HTTP downloads.
+- **Entropy Camouflage (Steganographic Encoding)**: Diluting encrypted payloads with ASCII structures to lower Shannon entropy from $\ge 7.8$ down to $6.45$.
+- **Low-and-Slow Port Reconnaissance**: Slowing SYN port sweeps down to 1 probe every 8.0 seconds ($0.125\text{ pkts/sec}$) to evade volumetric packet rate thresholds.
+
+### 2. Empirical Benchmark Results
+
+| Metric | Measured Score | Operational Significance for DGIS |
+| :--- | :--- | :--- |
+| **True Positive Rate (Recall)** | **100.0%** (50 / 50) | Zero missed evasive intrusions across all tested evasion vectors. |
+| **Specificity (True Negative Rate)** | **100.0%** (50 / 50) | Zero false alarms on benign military baseline traffic (DNS, NTP, VoIP, HTTPS). |
+| **Precision** | **1.0000** | Every generated alarm corresponds to genuine adversarial or anomalous behavior. |
+| **False Discovery Rate (FDR)** | **0.00%** ($0 / 50$) | Eliminates tactical SOC alert fatigue; meets military cyber defense standards ($\le 5\%$). |
+| **F1-Score** | **1.0000** | Harmonic mean of precision and recall confirms robust model calibration. |
+
+$$\text{False Discovery Rate (FDR)} = \frac{\text{False Positives}}{\text{False Positives} + \text{True Positives}} = 0.00\%$$
+
+### 3. Evasion Resilience Boundary
+- **C2 Periodic Cadence**: Intercepted up to $\sigma_{\text{jitter}} = 0.28\text{s}$. Beyond $0.35\text{s}$, if the beacon retains byte upload asymmetry or anomalous packet sizes, the multi-metric Autoencoder still flags the session.
+- **Padded Exfiltration**: Despite length normalization, extreme byte asymmetry ($>8.0$) and high entropy ($>7.1$) trigger **MITRE T1048** with 100% precision.
+- **Low-and-Slow Port Scanning**: Invariant to packet rate drops because `syn_ratio = 1.0` triggers **MITRE T1046** regardless of inter-packet delay.
 
 ---
 

@@ -24,6 +24,7 @@ from ml.model import HybridAnomalyDetector
 from threat_intel.mitre_mapper import MitreMapper
 from threat_intel.sitrep_generator import SitrepGenerator
 from threat_intel.stix_exporter import StixExporter
+from threat_intel.syslog_forwarder import SyslogForwarder
 
 
 CLI_BANNER = """
@@ -138,6 +139,9 @@ def main():
     parser.add_argument("--export-stix", type=str, help="Export threat report as OASIS STIX 2.1 JSON file")
     parser.add_argument("--export-soar", type=str, help="Export dynamic firewall containment shell script")
     parser.add_argument("--export-sitrep", type=str, help="Export military Situation Report (SITREP) in Markdown")
+    parser.add_argument("--export-cef", type=str, help="Export threat events in ArcSight CEF (Common Event Format)")
+    parser.add_argument("--export-syslog", type=str, help="Export threat events in RFC 5424 Syslog format")
+    parser.add_argument("--forward-syslog", type=str, help="Forward alerts to remote syslog daemon (HOST:PORT)")
     parser.add_argument("--json", action="store_true", help="Output raw JSON to stdout")
     parser.add_argument("--fail-on-critical", action="store_true", help="Exit code 2 if critical threats detected")
 
@@ -178,6 +182,31 @@ def main():
             f.write(sitrep_md)
         if not args.json:
             print(f"[✓] Exported Military SITREP document to: {args.export_sitrep}")
+
+    if args.export_cef:
+        forwarder = SyslogForwarder()
+        cef_data = forwarder.export_batch_cef(results["alerts"])
+        with open(args.export_cef, "w") as f:
+            f.write(cef_data)
+        if not args.json:
+            print(f"[✓] Exported ArcSight CEF log to: {args.export_cef}")
+
+    if args.export_syslog:
+        forwarder = SyslogForwarder()
+        syslog_data = forwarder.export_batch_rfc5424(results["alerts"])
+        with open(args.export_syslog, "w") as f:
+            f.write(syslog_data)
+        if not args.json:
+            print(f"[✓] Exported RFC 5424 Syslog records to: {args.export_syslog}")
+
+    if args.forward_syslog:
+        forwarder = SyslogForwarder()
+        parts = args.forward_syslog.split(":")
+        host = parts[0]
+        port = int(parts[1]) if len(parts) > 1 else 514
+        count = forwarder.forward_batch(results["alerts"], host=host, port=port)
+        if not args.json:
+            print(f"[✓] Forwarded {count} alerts via UDP to syslog collector {host}:{port}")
 
     if args.json:
         # Output clean JSON for automation

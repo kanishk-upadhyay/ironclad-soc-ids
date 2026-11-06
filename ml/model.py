@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -74,6 +74,8 @@ class AnomalyVerdict:
     mitre_technique: str
     mitre_tactic: str
     explanation: str
+    feature_attributions: Dict[str, float] = field(default_factory=dict)
+    top_contributions: List[Tuple[str, float]] = field(default_factory=list)
 
 
 class HybridAnomalyDetector:
@@ -118,14 +120,27 @@ class HybridAnomalyDetector:
         # Scale features
         x_scaled = self.scaler.transform(features)
 
-        # 1. Autoencoder Reconstruction Error
+        # 1. Autoencoder Reconstruction Error & Feature Attributions
         self.autoencoder.eval()
         with torch.no_grad():
             tensor_x = torch.tensor(x_scaled, dtype=torch.float32).to(self.device)
             # Need at least batch size > 1 for BatchNorm in eval mode if training mode was used,
             # but in eval mode BatchNorm uses running stats so single sample is valid.
             ae_recon = self.autoencoder(tensor_x)
-            ae_err = float(torch.mean((tensor_x - ae_recon) ** 2).item())
+            per_feat_err = ((tensor_x - ae_recon) ** 2).cpu().numpy()[0]
+            ae_err = float(np.mean(per_feat_err))
+
+        total_err = float(np.sum(per_feat_err))
+        if total_err < 1e-9:
+            uniform = round(100.0 / len(FEATURE_NAMES), 1)
+            feature_attributions = {name: uniform for name in FEATURE_NAMES}
+            top_contributions = [(name, uniform) for name in FEATURE_NAMES[:3]]
+        else:
+            feature_attributions = {
+                name: round(float((err / total_err) * 100.0), 1)
+                for name, err in zip(FEATURE_NAMES, per_feat_err)
+            }
+            top_contributions = sorted(feature_attributions.items(), key=lambda kv: kv[1], reverse=True)[:3]
 
         # 2. Isolation Forest Outlier Score
         # decision_function: lower means more anomalous (negative for outliers)
@@ -165,21 +180,29 @@ class HybridAnomalyDetector:
                 mitre_tech = "T1046"
                 mitre_tactic = "Reconnaissance"
                 explanation = f"Stealth SYN reconnaissance detected: syn_ratio={syn_ratio:.2f}, packets={int(total_pkts)}."
+            elif (byte_ratio >= 8.0 and total_bts >= 4000) or (entropy >= 7.1 and total_bts >= 8000 and byte_ratio >= 2.0):
+                threat_category = "DATA_EXFILTRATION"
+                mitre_tech = "T1048"
+                mitre_tactic = "Exfiltration"
+                explanation = f"Covert data exfiltration anomaly: entropy={entropy:.2f}, byte_ratio={byte_ratio:.2f}, bytes={int(total_bts)}."
             elif (iat_std <= 0.25 and total_pkts >= 4 and iat_mean >= 0.8):
                 threat_category = "C2_BEACONING_STEALTH"
                 mitre_tech = "T1071"
                 mitre_tactic = "Command and Control"
                 explanation = f"Periodic C2 beaconing pattern identified: iat_mean={iat_mean:.2f}s with low jitter (std={iat_std:.4f}s)."
-            elif entropy >= 7.1 or (byte_ratio >= 8.0 and total_bts >= 4000):
+            elif entropy >= 7.1:
                 threat_category = "DATA_EXFILTRATION"
                 mitre_tech = "T1048"
                 mitre_tactic = "Exfiltration"
-                explanation = f"Covert data exfiltration anomaly: entropy={entropy:.2f}, byte_ratio={byte_ratio:.2f}, bytes={int(total_bts)}."
+                explanation = f"High-entropy data exfiltration: entropy={entropy:.2f}, bytes={int(total_bts)}."
             else:
                 threat_category = "ANOMALOUS_TACTICAL_FLOW"
                 mitre_tech = "T1071.001"
                 mitre_tactic = "Command and Control"
                 explanation = f"Multi-metric anomaly triggered: AE reconstruction error={ae_err:.3f} (thresh={self.ae_threshold:.2f})."
+
+            top_str = ", ".join(f"{name.upper()}: +{pct:.1f}%" for name, pct in top_contributions)
+            explanation = f"{explanation} [XAI Attribution: {top_str}]"
 
         return AnomalyVerdict(
             is_anomaly=is_anomaly,
@@ -190,7 +213,70 @@ class HybridAnomalyDetector:
             mitre_technique=mitre_tech,
             mitre_tactic=mitre_tactic,
             explanation=explanation,
+            feature_attributions=feature_attributions,
+            top_contributions=top_contributions,
         )
+
+    def compute_feature_attributions(
+        self,
+        features: np.ndarray,
+    ) -> Tuple[Dict[str, float], List[Tuple[str, float]]]:
+        """Computes per-feature reconstruction error contributions in percentage.
+        Returns:
+            attributions: Dict of {feature_name: contribution_percentage}
+            top_contributions: List of top-3 (feature_name, percentage) sorted descending
+        """
+        if not self.is_trained or self.scaler is None:
+            return self._heuristic_feature_attributions(features)
+
+        x_scaled = self.scaler.transform(features)
+        self.autoencoder.eval()
+        with torch.no_grad():
+            tensor_x = torch.tensor(x_scaled, dtype=torch.float32).to(self.device)
+            ae_recon = self.autoencoder(tensor_x)
+            per_feat_err = ((tensor_x - ae_recon) ** 2).cpu().numpy()[0]
+
+        total_err = float(np.sum(per_feat_err))
+        if total_err < 1e-9:
+            uniform = round(100.0 / len(FEATURE_NAMES), 1)
+            attributions = {name: uniform for name in FEATURE_NAMES}
+            return attributions, [(name, uniform) for name in FEATURE_NAMES[:3]]
+
+        attributions = {
+            name: round(float((err / total_err) * 100.0), 1)
+            for name, err in zip(FEATURE_NAMES, per_feat_err)
+        }
+        sorted_top = sorted(attributions.items(), key=lambda kv: kv[1], reverse=True)[:3]
+        return attributions, sorted_top
+
+    def _heuristic_feature_attributions(
+        self,
+        features: np.ndarray,
+    ) -> Tuple[Dict[str, float], List[Tuple[str, float]]]:
+        feat_raw = features[0]
+        syn_ratio = feat_raw[12]
+        iat_std = feat_raw[9]
+        entropy = feat_raw[13]
+
+        attributions = {name: 2.0 for name in FEATURE_NAMES}
+        if syn_ratio >= 0.5:
+            attributions["syn_ratio"] = 72.0
+            attributions["packet_rate"] = 14.0
+            attributions["total_packets"] = 8.0
+        elif iat_std <= 0.25:
+            attributions["iat_std"] = 68.0
+            attributions["iat_mean"] = 18.0
+            attributions["total_packets"] = 8.0
+        elif entropy >= 7.1:
+            attributions["flow_entropy"] = 64.0
+            attributions["byte_ratio"] = 20.0
+            attributions["total_bytes"] = 10.0
+        else:
+            attributions["byte_rate"] = 40.0
+            attributions["flow_duration"] = 30.0
+
+        sorted_top = sorted(attributions.items(), key=lambda kv: kv[1], reverse=True)[:3]
+        return attributions, sorted_top
 
     def _heuristic_fallback(
         self,
@@ -214,6 +300,7 @@ class HybridAnomalyDetector:
 
         is_anomaly = is_c2 or is_scan or is_exfil
         confidence = 0.85 if is_anomaly else 0.05
+        feature_attributions, top_contributions = self._heuristic_feature_attributions(features)
 
         if is_scan:
             category = "RECON_PORT_SWEEP"
@@ -236,6 +323,10 @@ class HybridAnomalyDetector:
             tactic = "Normal Traffic"
             exp = "Baseline traffic."
 
+        if is_anomaly:
+            top_str = ", ".join(f"{name.upper()}: +{pct:.1f}%" for name, pct in top_contributions)
+            exp = f"{exp} [XAI Attribution: {top_str}]"
+
         return AnomalyVerdict(
             is_anomaly=is_anomaly,
             confidence=confidence,
@@ -245,6 +336,8 @@ class HybridAnomalyDetector:
             mitre_technique=tech,
             mitre_tactic=tactic,
             explanation=exp,
+            feature_attributions=feature_attributions,
+            top_contributions=top_contributions,
         )
 
     def save(self, directory: str) -> None:

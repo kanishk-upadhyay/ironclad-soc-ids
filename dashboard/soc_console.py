@@ -33,6 +33,7 @@ from ml.model import HybridAnomalyDetector
 from threat_intel.mitre_mapper import MitreMapper
 from threat_intel.sitrep_generator import SitrepGenerator
 from threat_intel.stix_exporter import StixExporter
+from threat_intel.syslog_forwarder import SyslogForwarder
 from dashboard.topology_visualizer import generate_topology_svg
 
 # Forward/backward compatible width dictionary for Streamlit
@@ -389,6 +390,8 @@ def execute_pcap_forensics(
         f_dict["mitre_technique"] = verdict.mitre_technique
         f_dict["ae_error"] = verdict.ae_error
         f_dict["iforest_score"] = verdict.iforest_score
+        f_dict["feature_attributions"] = verdict.feature_attributions
+        f_dict["top_contributions"] = verdict.top_contributions
         flow_summaries.append(f_dict)
 
         if verdict.is_anomaly:
@@ -421,6 +424,8 @@ def execute_pcap_forensics(
                 "policy": policy,
                 "hexdump": f_dict.get("hexdump"),
                 "ja3_hash": f_dict.get("ja3_hash"),
+                "feature_attributions": verdict.feature_attributions,
+                "top_contributions": verdict.top_contributions,
             })
 
     return {
@@ -705,6 +710,30 @@ def main():
                             st.markdown("<div style='font-size: 0.75rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; margin-top: 8px;'>Active SOAR Quarantine Command:</div>", unsafe_allow_html=True)
                             st.code(policy.iptables_cmd, language="bash")
 
+                        top_contribs = alert.get("top_contributions", [])
+                        if top_contribs:
+                            st.markdown("<div style='font-size: 0.75rem; font-weight: 700; color: #38bdf8; text-transform: uppercase; margin-top: 10px; margin-bottom: 4px;'>🧠 XAI Feature Attribution Signals:</div>", unsafe_allow_html=True)
+                            badges = " ".join([
+                                f"<span style='background: rgba(14, 165, 233, 0.15); border: 1px solid rgba(14, 165, 233, 0.4); padding: 3px 8px; border-radius: 4px; font-family: JetBrains Mono, monospace; font-size: 0.74rem; color: #38bdf8; margin-right: 4px; display: inline-block;'>{k.upper()}: +{v:.1f}%</span>"
+                                for k, v in top_contribs
+                            ])
+                            st.markdown(badges, unsafe_allow_html=True)
+
+                        attr_dict = alert.get("feature_attributions")
+                        if attr_dict and alert.get("type") == "ML_ANOMALY_DETECTION":
+                            with st.expander("📊 Inspect Full XAI Feature Attribution Chart", expanded=False):
+                                df_xai = pd.DataFrame([
+                                    {"Feature": k.upper(), "Contribution (%)": v}
+                                    for k, v in sorted(attr_dict.items(), key=lambda x: x[1], reverse=True)
+                                ])
+                                chart_xai = alt.Chart(df_xai).mark_bar(cornerRadius=3).encode(
+                                    x=alt.X("Contribution (%):Q", scale=alt.Scale(domain=[0, max(100.0, float(df_xai['Contribution (%)'].max() + 5))])),
+                                    y=alt.Y("Feature:N", sort="-x", title=None),
+                                    color=alt.Color("Contribution (%):Q", scale=alt.Scale(scheme="redyellowblue", reverse=True), legend=None),
+                                    tooltip=["Feature", "Contribution (%)"]
+                                ).properties(height=240)
+                                st.altair_chart(chart_xai, **STRETCH_KW)
+
     # =========================================================================
     # TAB 2: Tactical Attack Topology
     # =========================================================================
@@ -818,6 +847,39 @@ def main():
                 tooltip=["flow", "threat_category", "ae_error", "confidence"],
             ).properties(height=260).interactive()
             st.altair_chart(chart_mse, **STRETCH_KW)
+
+            # Explainable AI (XAI) Feature Attribution Inspector
+            st.markdown("<div style='margin-top: 24px; font-family: Chakra Petch; font-size: 1.05rem; font-weight: 700; color: #f8fafc;'>🧠 EXPLAINABLE AI (XAI) FEATURE ATTRIBUTION INSPECTOR</div>", unsafe_allow_html=True)
+            st.markdown("<div style='font-size: 0.82rem; color: #94a3b8; margin-bottom: 12px;'>Deconstruct neural network reconstruction error across individual telemetry dimensions for any session.</div>", unsafe_allow_html=True)
+
+            anomalous_flows = [f for f in results["flows"] if f.get("is_anomaly")]
+            target_flows = anomalous_flows if anomalous_flows else results["flows"]
+
+            if target_flows:
+                flow_labels = [f"{f['src_ip']}:{f['src_port']} -> {f['dst_ip']}:{f['dst_port']} [{f.get('threat_category', 'FLOW')}]" for f in target_flows]
+                sel_f_idx = st.selectbox("Select Flow for XAI Feature Attribution Breakdown:", range(len(target_flows)), format_func=lambda i: flow_labels[i])
+                sel_f = target_flows[sel_f_idx]
+
+                top_3 = sel_f.get("top_contributions", [])
+                c_x1, c_x2 = st.columns([1, 2])
+                with c_x1:
+                    st.markdown(f"**Flow Category:** `{sel_f.get('threat_category')}`")
+                    st.markdown(f"**Autoencoder MSE:** `{sel_f.get('ae_error', 0.0):.4f}`")
+                    st.markdown(f"**Isolation Forest:** `{sel_f.get('iforest_score', 0.0):.4f}`")
+                    st.markdown("**Top Contributors:**")
+                    for rk, (name, pct) in enumerate(top_3, 1):
+                        st.markdown(f"{rk}. **`{name.upper()}`**: `+{pct:.1f}%`")
+                with c_x2:
+                    attr_dict = sel_f.get("feature_attributions", {})
+                    if attr_dict:
+                        df_attr = pd.DataFrame([{"Feature": k.upper(), "Contribution (%)": v} for k, v in sorted(attr_dict.items(), key=lambda x: x[1], reverse=True)])
+                        chart_attr = alt.Chart(df_attr).mark_bar(cornerRadius=3).encode(
+                            x=alt.X("Contribution (%):Q", scale=alt.Scale(domain=[0, 100])),
+                            y=alt.Y("Feature:N", sort="-x", title=None),
+                            color=alt.Color("Contribution (%):Q", scale=alt.Scale(scheme="tealblues", reverse=True), legend=None),
+                            tooltip=["Feature", "Contribution (%)"]
+                        ).properties(height=260)
+                        st.altair_chart(chart_attr, **STRETCH_KW)
 
     # =========================================================================
     # TAB 3: MITRE ATT&CK Kill-Chain Matrix
@@ -945,8 +1007,36 @@ def main():
                 **STRETCH_KW,
             )
 
+        c_siem1, c_siem2 = st.columns(2)
+        forwarder = SyslogForwarder()
+        cef_bundle = forwarder.export_batch_cef(alerts)
+        syslog_bundle = forwarder.export_batch_rfc5424(alerts)
+
+        with c_siem1:
+            st.download_button(
+                label="📡 Export ArcSight CEF SIEM Feed",
+                data=cef_bundle,
+                file_name=f"ironclad_cef_{int(time.time())}.log",
+                mime="text/plain",
+                **STRETCH_KW,
+            )
+        with c_siem2:
+            st.download_button(
+                label="📋 Export RFC 5424 Syslog Records",
+                data=syslog_bundle,
+                file_name=f"ironclad_rfc5424_{int(time.time())}.log",
+                mime="text/plain",
+                **STRETCH_KW,
+            )
+
         with st.expander("📄 Preview Official Military Situation Report (SITREP / AAR)", expanded=False):
             st.markdown(sitrep_md)
+
+        with st.expander("📡 Preview Tactical SIEM Syslog Feeds (CEF & RFC 5424)", expanded=False):
+            st.markdown("**ArcSight Common Event Format (CEF:0):**")
+            st.code(cef_bundle[:2000] if cef_bundle else "(No alerts to export)", language="text")
+            st.markdown("**RFC 5424 Structured Syslog Record:**")
+            st.code(syslog_bundle[:2000] if syslog_bundle else "(No alerts to export)", language="text")
 
         st.markdown("---")
         st.markdown("<div style='font-family: Chakra Petch; font-size: 1.0rem; font-weight: 600; color: #f8fafc; margin-bottom: 12px;'>ACTIVE QUARANTINE LEDGER & MULTI-PLATFORM DEFENSE COMMANDS</div>", unsafe_allow_html=True)

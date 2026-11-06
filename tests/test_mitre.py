@@ -17,6 +17,12 @@ from defense.firewall_soar import FirewallSoarEngine
 from threat_intel.mitre_mapper import MitreEnrichment, MitreMapper
 from threat_intel.sitrep_generator import SitrepGenerator
 from threat_intel.stix_exporter import StixExporter
+from threat_intel.syslog_forwarder import (
+    SyslogForwarder,
+    escape_cef_extension,
+    escape_cef_header,
+    escape_rfc5424_param,
+)
 from dashboard.topology_visualizer import generate_topology_svg
 
 
@@ -230,3 +236,80 @@ class TestTopologyVisualizer:
         assert "10.10.2.45" in svg
         assert "198.51.100.88" in svg
         assert "[T1071.001]" in svg
+
+
+class TestSyslogForwarder:
+    """Verifies RFC 5424 Syslog and ArcSight CEF formatting and escaping."""
+
+    def test_cef_formatting_and_escaping(self):
+        forwarder = SyslogForwarder()
+        mock_alert = {
+            "title": "Cobalt Strike | Pipe & Equals = Test",
+            "severity": "CRITICAL",
+            "src_ip": "10.10.2.45",
+            "dst_ip": "198.51.100.88",
+            "src_port": 49201,
+            "dst_port": 8443,
+            "proto": "tcp",
+            "mitre_technique": "T1071.001",
+            "mitre_tactic": "Command and Control",
+            "details": "Details with key=val and | separator\nnextline",
+            "policy": "iptables drop",
+            "top_contributions": [("syn_ratio", 84.2), ("byte_ratio", 12.1)],
+            "ja3_hash": "a0e9f5d64349fb13191bc781f81f42e1",
+        }
+
+        cef_msg = forwarder.format_cef(mock_alert)
+        assert cef_msg.startswith("CEF:0|Indian Army DGIS|IRONCLAD-SOC-IDS|1.0|T1071.001|")
+        # Header pipe escaping
+        assert "Pipe \\& Equals \\=" in cef_msg or "\\|" in cef_msg
+        # Severity mapped to 10
+        assert "|10|" in cef_msg
+        # Extensions present
+        assert "src=10.10.2.45" in cef_msg
+        assert "dst=198.51.100.88" in cef_msg
+        assert "spt=49201" in cef_msg
+        assert "dpt=8443" in cef_msg
+        assert "cs1=T1071.001" in cef_msg
+        assert "cs1Label=MITRE_Technique" in cef_msg
+        assert "cs3Label=XAI_Signals" in cef_msg
+        assert "cs4=a0e9f5d64349fb13191bc781f81f42e1" in cef_msg
+        assert "act=quarantine" in cef_msg
+        # Verify extension escaping of equals sign
+        assert "key\\=val" in cef_msg
+
+    def test_rfc5424_formatting(self):
+        forwarder = SyslogForwarder(sensor_hostname="TACTICAL-EDGE-09", facility=4)
+        mock_alert = {
+            "title": "Zero-Day Beacon",
+            "severity": "HIGH",
+            "src_ip": "10.10.2.77",
+            "dst_ip": "203.0.113.195",
+            "src_port": 55123,
+            "dst_port": 9001,
+            "proto": "tcp",
+            "timestamp": 1700000000.0,
+            "mitre_technique": "T1048",
+            "mitre_tactic": "Exfiltration",
+            "details": "Encrypted archive exfiltration",
+            "top_contributions": [("flow_entropy", 68.5)],
+        }
+
+        rfc_msg = forwarder.format_rfc5424(mock_alert)
+        # PRI for facility=4, severity=3 (HIGH) is (4*8 + 3) = 35
+        assert rfc_msg.startswith("<35>1 ")
+        assert "TACTICAL-EDGE-09 ironclad-soc-ids" in rfc_msg
+        assert "[ironclad@53281 " in rfc_msg
+        assert 'srcIp="10.10.2.77"' in rfc_msg
+        assert 'dstIp="203.0.113.195"' in rfc_msg
+        assert 'mitreTechnique="T1048"' in rfc_msg
+        assert 'xaiSignals="flow_entropy:68.5%"' in rfc_msg
+        assert "Zero-Day Beacon: Encrypted archive exfiltration" in rfc_msg
+
+    def test_escaping_utilities(self):
+        # Header escaping
+        assert escape_cef_header("a|b\\c") == "a\\|b\\\\c"
+        # Extension escaping
+        assert escape_cef_extension("foo=bar\\baz\nqux") == "foo\\=bar\\\\baz\\nqux"
+        # RFC 5424 escaping
+        assert escape_rfc5424_param('val="1"\\[2]') == 'val=\\"1\\"\\\\[2\\]'

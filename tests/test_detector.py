@@ -246,6 +246,30 @@ class TestMLAnomalyDetector:
         assert verdict_scan.is_anomaly is True
         assert verdict_scan.threat_category == "RECON_PORT_SWEEP"
 
+        # Verify XAI feature attribution
+        assert len(verdict_scan.top_contributions) == 3
+        assert len(verdict_scan.feature_attributions) == 14
+        assert "XAI Attribution" in verdict_scan.explanation
+
+    def test_feature_attribution_calculation(self):
+        detector = HybridAnomalyDetector()
+        weights_dir = os.path.join(str(Path(__file__).resolve().parent.parent), "ml", "weights")
+        detector.load(weights_dir)
+
+        # Port scan feature vector with 100% SYN flag ratio
+        scan_features = np.array([[
+            0.05, 2.0, 88.0, 20.0, 40.0, 1760.0, 44.0, 0.0, 0.05, 0.001, 0.05, 0.05, 1.0, 1.5
+        ]], dtype=np.float32)
+
+        attributions, top_3 = detector.compute_feature_attributions(scan_features)
+        assert len(top_3) == 3
+        # Sum of contributions should equal approximately 100%
+        total_pct = sum(attributions.values())
+        assert 98.0 <= total_pct <= 102.0
+        # Top contributing features reflect prominent statistical deviations
+        top_names = [name for name, _ in top_3]
+        assert any(feat in top_names for feat in ["byte_ratio", "syn_ratio", "iat_std", "packet_rate"])
+
 
 class TestEndToEndPcapReplay:
     """Verifies end-to-end detection on the synthetic test PCAPs."""
