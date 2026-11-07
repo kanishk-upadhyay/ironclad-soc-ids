@@ -3,7 +3,7 @@
 # 🛡️ IRONCLAD-SOC-IDS
 ### **Tactical Military Network Intrusion Detection System (NIDS), C2 Threat Hunter & MITRE ATT&CK Defense Engine**
 
-[![CI Status](https://img.shields.io/badge/CI-Passing-2ea44f?style=for-the-badge&logo=github-actions)](https://github.com/invincible/ironclad-soc-ids/actions)
+[![CI Status](https://img.shields.io/badge/CI-Passing-2ea44f?style=for-the-badge&logo=github-actions)](https://github.com/kanishk-upadhyay/ironclad-soc-ids/actions)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge&logo=apache)](LICENSE)
 [![Python Version](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-Deep_Autoencoder-EE4C2C?style=for-the-badge&logo=pytorch)](https://pytorch.org/)
@@ -192,7 +192,7 @@ Anyone cloning this repository can replay the pre-packaged synthetic `.pcap` fil
 
 ### 1. Clone & Set Up Environment
 ```bash
-git clone https://github.com/invincible/ironclad-soc-ids.git
+git clone https://github.com/kanishk-upadhyay/ironclad-soc-ids.git
 cd ironclad-soc-ids
 
 # Create and activate virtual environment
