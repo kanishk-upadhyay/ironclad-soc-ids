@@ -1,5 +1,5 @@
 # Core Network Parsing & Telemetry
-scapy>=2.5.0
+scapy>=2.8.0
 
 # Machine Learning & Anomaly Detection
 torch>=2.0.0
